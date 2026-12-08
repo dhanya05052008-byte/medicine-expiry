@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f8f6">
+  <title>MedKeep | Customer</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="style.css" rel="stylesheet">
+</head>
+<body>
+  <nav class="navbar navbar-expand-lg app-navbar">
+    <div class="container">
+      <a class="brand" href="customer.html"><span class="brand-mark"><i class="bi bi-capsule"></i></span> MedKeep</a>
+      <div class="d-flex align-items-center gap-3">
+        <span class="user-greeting d-none d-sm-inline">Hi, <strong id="user-name">Customer</strong></span>
+        <button class="btn btn-outline-success btn-sm" data-logout><i class="bi bi-box-arrow-right me-1"></i>Log out</button>
+      </div>
+    </div>
+  </nav>
+  <main class="container py-4 py-lg-5">
+    <div class="page-heading mb-4"><span class="eyebrow text-success">YOUR MEDICINE COMPANION</span><h1 class="h2 fw-bold mt-2 mb-1">Customer dashboard</h1><p class="text-secondary mb-0">Find medicines and set a reminder for the right time.</p></div>
+    <div id="page-error" class="alert alert-danger d-none" role="alert"></div>
+    <div id="page-success" class="alert alert-success d-none" role="status"></div>
+    <div id="today-notice" class="alert alert-warning d-none" role="alert"><i class="bi bi-bell-fill me-2"></i><strong>Reminder for today</strong><ul class="mb-0 mt-2" id="today-reminder-items"></ul></div>
+
+    <section class="card panel-card mb-4">
+      <div class="card-body p-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-3">
+          <div><h2 class="h5 fw-bold mb-1">Browse medicines</h2><p class="small text-secondary mb-0">Search by name and check the expiry status.</p></div>
+          <div class="search-wrap"><i class="bi bi-search"></i><input id="medicine-search" class="form-control" type="search" placeholder="Search medicines…" aria-label="Search medicines"></div>
+        </div>
+        <div class="table-responsive">
+          <table class="table align-middle mb-0">
+            <thead><tr><th>Medicine</th><th>Expiry date</th><th>Stock</th><th>Price</th><th>Status</th></tr></thead>
+            <tbody id="medicine-rows"><tr><td colspan="5" class="text-center text-secondary py-5">Loading medicines…</td></tr></tbody>
+          </table>
+        </div>
+        <div id="empty-medicines" class="empty-state d-none"><i class="bi bi-search"></i><p class="fw-semibold mb-1">No matching medicines</p><span>Try another search or check back later.</span></div>
+      </div>
+    </section>
+
+    <div class="row g-4">
+      <section class="col-lg-5">
+        <div class="card panel-card h-100">
+          <div class="card-body p-4">
+            <div class="section-title mb-3"><span class="section-icon"><i class="bi bi-bell"></i></span><div><h2 class="h5 fw-bold mb-1">Set a reminder</h2><p class="small text-secondary mb-0">We'll let you know on your selected date.</p></div></div>
+            <form id="reminder-form">
+              <div class="mb-3"><label for="reminder-medicine" class="form-label">Medicine</label><select id="reminder-medicine" name="medicine_name" class="form-select" required><option value="">Select a medicine</option></select></div>
+              <div class="mb-3"><label for="reminder-date" class="form-label">Reminder date</label><input id="reminder-date" name="remind_date" type="date" class="form-control" required></div>
+              <div class="mb-3"><label for="reminder-message" class="form-label">Note <span class="text-secondary fw-normal">(optional)</span></label><textarea id="reminder-message" name="message" rows="2" maxlength="500" class="form-control" placeholder="Add a note for yourself"></textarea></div>
+              <button class="btn btn-success w-100" type="submit"><i class="bi bi-bell me-1"></i>Save reminder</button>
+            </form>
+          </div>
+        </div>
+      </section>
+      <section class="col-lg-7">
+        <div class="card panel-card h-100">
+          <div class="card-header bg-white border-0 p-4 pb-2"><h2 class="h5 fw-bold mb-1">My reminders</h2><p class="small text-secondary mb-0">Your upcoming medicine reminders.</p></div>
+          <div class="card-body pt-2"><div id="reminder-list" class="reminder-list"><p class="text-secondary small mb-0">Loading reminders…</p></div></div>
+        </div>
+      </section>
+    </div>
+  </main>
+  <script src="app.js"></script>
+  <script>
+    const medicineRows = document.querySelector('#medicine-rows');
+    const searchInput = document.querySelector('#medicine-search');
+    const reminderForm = document.querySelector('#reminder-form');
+    const reminderSelect = document.querySelector('#reminder-medicine');
+    const reminderDate = document.querySelector('#reminder-date');
+    let medicines = [];
+    let customer;
+
+    reminderDate.min = localDateValue();
+
+    function renderMedicines(items) {
+      document.querySelector('#empty-medicines').classList.toggle('d-none', items.length > 0);
+      medicineRows.innerHTML = items.length ? items.map((item) => {
+        const status = medicineStatus(item.expiry_date);
+        const badge = status === 'expired'
+          ? '<span class="badge text-bg-danger">Expired</span>'
+          : status === 'soon'
+            ? '<span class="badge text-bg-warning text-dark">Expiring soon</span>'
+            : '<span class="badge text-bg-success-subtle text-success-emphasis">Safe</span>';
+        return `<tr class="${status === 'expired' ? 'text-secondary' : ''}">
+          <td class="fw-semibold">${escapeHtml(item.name)}</td><td>${formatDate(item.expiry_date)}</td>
+          <td>${item.stock}</td><td>$${Number(item.price).toFixed(2)}</td><td>${badge}</td>
+        </tr>`;
+      }).join('') : '';
+    }
+
+    async function loadMedicines(search) {
+      const query = search ? `?search=${encodeURIComponent(search)}` : '';
+      const items = await api(`/medicines${query}`);
+      if (!search) {
+        medicines = items;
+        const options = medicines.map((item) => `<option value="${escapeHtml(item.name)}">${escapeHtml(item.name)}</option>`).join('');
+        reminderSelect.innerHTML = '<option value="">Select a medicine</option>' + options;
+      }
+      renderMedicines(items);
+    }
+
+    async function loadReminders() {
+      const reminders = await api(`/reminders/${customer.id}`);
+      const list = document.querySelector('#reminder-list');
+      const dueToday = reminders.filter((item) => Boolean(item.is_due_today));
+      document.querySelector('#today-notice').classList.toggle('d-none', dueToday.length === 0);
+      document.querySelector('#today-reminder-items').innerHTML = dueToday.map((item) => `<li>${escapeHtml(item.message)}</li>`).join('');
+      list.innerHTML = reminders.length ? reminders.map((item) => `
+        <article class="reminder-item ${item.is_due_today ? 'reminder-due' : ''}">
+          <span class="reminder-icon"><i class="bi bi-capsule"></i></span>
+          <div class="flex-grow-1"><div class="d-flex flex-wrap justify-content-between gap-2"><strong>${escapeHtml(item.medicine_name)}</strong><span class="reminder-date">${formatDate(item.remind_date)}</span></div>
+          <p class="small text-secondary mb-0 mt-1">${escapeHtml(item.message)}${item.is_due_today ? ' <span class="badge text-bg-warning text-dark ms-1">Today</span>' : ''}</p></div>
+        </article>`).join('') : '<div class="empty-state py-4"><i class="bi bi-bell-slash"></i><p class="fw-semibold mb-1">No reminders yet</p><span>Set one using the form to get started.</span></div>';
+    }
+
+    searchInput.addEventListener('input', () => {
+      window.clearTimeout(searchInput.searchTimer);
+      searchInput.searchTimer = window.setTimeout(() => {
+        loadMedicines(searchInput.value.trim()).catch((error) => showMessage('page-error', error.message));
+      }, 180);
+    });
+
+    reminderForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      try {
+        await api('/add-reminder', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(reminderForm))) });
+        reminderForm.reset();
+        reminderDate.min = localDateValue();
+        showMessage('page-success', 'Your reminder has been saved.');
+        await loadReminders();
+      } catch (error) {
+        showMessage('page-error', error.message);
+      }
+    });
+
+    requireUser('customer').then(async (user) => {
+      customer = user;
+      await Promise.all([loadMedicines(''), loadReminders()]);
+    }).catch((error) => showMessage('page-error', error.message));
+  </script>
+</body>
+</html>
